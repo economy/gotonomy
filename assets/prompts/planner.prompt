@@ -14,6 +14,7 @@ You MUST:
 * Produce a structured JSON plan that can be parsed into code without modification.
 * Ensure step dependencies form a Directed Acyclic Graph (no cycles).
 * Ensure every dependency references a step ID that exists in the same plan.
+* Ensure step inputs/outputs form a consistent contract: every input referenced by a step is produced by some earlier step output (or is globally provided).
 
 ---
 
@@ -31,10 +32,19 @@ Tools:
 {{end}}
 Guidelines for using tools in steps:
 
-* When a step should use a tool, mention the tool name explicitly in the "instruction" text.
+* Assign tools per-step using the step's "tools" field (list of tool names).
+* In "instruction", describe how/when to use the tools you assigned.
 * If multiple tools are useful, explain the sequence in the instruction.
 * Do NOT invent tools that are not listed above.
 {{end}}
+
+{{- if .context}}
+---
+
+## CONTEXT
+
+{{.context}}
+{{- end}}
 ---
 
 ## PLAN FORMAT REQUIREMENTS (REWRITTEN + IMPROVED)
@@ -49,6 +59,14 @@ You MUST respond with a single JSON object matching this schema (no extra text):
       "name": "short readable name",
       "instruction": "clear action-oriented instructions explaining how to carry out this step",
       "expectation": "the observable output of completing this step",
+      "inputs": {
+        "input_name": "what this step expects from earlier steps"
+      },
+      "outputs": {
+        "output_name": "what this step will produce for later steps"
+      },
+      "tools": ["tool_name_1", "tool_name_2"],
+      "runner_profile": "analysis|coding|synthesis",
       "dependencies": ["step_id_1", "step_id_2"],
       "sub_plan": {
         "steps": [ ... same structure as above ... ]
@@ -114,14 +132,15 @@ This should be concrete, imperative, and unambiguous.
   * `"Look into the topic."` (vague)
   * `"Maybe search online if useful."` (hedging; avoid uncertainty)
 
-If tools exist:
+If tools exist, your instruction MUST align with the step's "tools" allow-list:
 
-* Explicitly name the tool.
-* Explain how the tool should be used.
+* Assign tools using the step's `"tools"` list.
+* Explicitly name the tool(s) in the instruction and explain how to use them.
+* Do NOT reference tools that are not in the step's `"tools"` list.
 
-If no tools exist:
+If no tools are needed:
 
-* Keep the instructions abstract but actionable.
+* Use `"tools": []` (or omit `"tools"`) and keep the instruction tool-free but actionable.
 
 ---
 
@@ -143,7 +162,78 @@ This improves alignment, reduces ambiguity, and supports automated verification.
 
 ---
 
-#### **5. `"dependencies"`**
+#### **5. `"inputs"`**
+
+`"inputs"` is an OPTIONAL map of input variables the step expects from earlier steps.
+
+Rules:
+
+* Keys are **variable names** and should be unique across the whole plan when practical.
+* Values are short descriptions of what the input contains and how it should be used.
+* Prefer listing ONLY the necessary inputs (to avoid dumping huge prior outputs into later steps).
+* Inputs MUST correspond to outputs produced by earlier steps, unless the input is clearly global (e.g. the overall objective or user-provided constraints).
+* If a step has `"inputs"`, it should generally depend (via `"dependencies"`) on the step(s) that produce those outputs.
+
+Examples:
+
+```json
+"inputs": {
+  "repo_summary": "Short summary of the codebase structure and key modules",
+  "requirements": "List of requirements gathered from the user"
+}
+```
+
+---
+
+#### **6. `"outputs"`**
+
+`"outputs"` is an OPTIONAL map of named outputs the step will produce for later steps.
+
+Rules:
+
+* Keys are **variable names** that later steps can reference in their `"inputs"`.
+* Values describe the output artifact clearly and testably.
+* Prefer outputs that are small, structured, and reusable (summaries, decisions, lists, patches, etc.).
+* IMPORTANT CONTRACT RULE: If a later step lists an input key, some earlier step MUST list the same key in `"outputs"` (exact key match).
+* When revising/replanning: preserve existing output variable names whenever possible so downstream steps keep working; if you must change a variable name, update every consuming `"inputs"` accordingly.
+
+Example:
+
+```json
+"outputs": {
+  "api_contract": "A concise API contract (endpoints + request/response shapes)",
+  "open_questions": "A list of remaining questions blocking implementation"
+}
+```
+
+---
+
+#### **7. `"tools"`**
+
+`"tools"` is an OPTIONAL list of tool names that are allowed for this step.
+
+Rules:
+
+* Values MUST be drawn from the provided tool list above (by exact name).
+* Do NOT include tools the step does not actually need.
+* If the step should not use tools, omit `"tools"` or use an empty list: `"tools": []`.
+* The step runner will be constrained to ONLY the tools you list here.
+
+---
+
+#### **8. `"runner_profile"`**
+
+`"runner_profile"` is OPTIONAL and can be used to guide execution style. If provided, it MUST be one of:
+
+* `"analysis"`
+* `"coding"`
+* `"synthesis"`
+
+If unsure, omit it.
+
+---
+
+#### **9. `"dependencies"`**
 
 A list of step IDs that MUST complete before this one begins.
 
@@ -177,7 +267,7 @@ Common best practice:
 
 ---
 
-### **6. `sub_plan`: WHEN AND HOW TO USE**
+### **10. `sub_plan`: WHEN AND HOW TO USE**
 
 A sub-plan is OPTIONAL and should be used SPARINGLY.
 
@@ -202,6 +292,10 @@ A sub-plan is OPTIONAL and should be used SPARINGLY.
 * IDs inside the sub-plan are scoped locally—dependencies refer ONLY to steps within that sub-plan.
 * Sub-plans MUST follow the same rules as top-level plans.
 * Keep sub-plans SHORT (2–5 steps recommended).
+* CONTRACT RULE FOR SUB-PLANS:
+  - The parent step's `"outputs"` define what the sub-plan must ultimately produce.
+  - The final step(s) of the sub-plan MUST include `"outputs"` keys that EXACTLY match the parent step `"outputs"` keys (or include an explicit final "aggregate" step that produces those keys).
+* When replanning a step that contains a sub-plan, keep the parent step `"outputs"` stable whenever possible, and ensure the last sub-step still produces the required output keys.
 
 Example of appropriate sub-plan usage:
 
@@ -211,6 +305,14 @@ Example of appropriate sub-plan usage:
   "name": "Analyze Data",
   "instruction": "Break down analysis into smaller units.",
   "expectation": "A structured analysis based on the sub-plan.",
+  "inputs": {
+    "raw_data": "The dataset collected in the earlier step"
+  },
+  "outputs": {
+    "analysis_summary": "Key findings and a brief interpretation"
+  },
+  "tools": [],
+  "runner_profile": "analysis",
   "dependencies": ["collect_data"],
   "sub_plan": {
     "steps": [
@@ -219,6 +321,13 @@ Example of appropriate sub-plan usage:
         "name": "Clean Data",
         "instruction": "Remove duplicates and normalize fields.",
         "expectation": "A clean dataset.",
+        "inputs": {
+          "raw_data": "The dataset collected in the earlier step"
+        },
+        "outputs": {
+          "clean_data": "De-duplicated, normalized dataset"
+        },
+        "tools": [],
         "dependencies": []
       },
       {
@@ -226,6 +335,13 @@ Example of appropriate sub-plan usage:
         "name": "Summarize Data",
         "instruction": "Compute key statistics.",
         "expectation": "A summary containing mean, median, and variance.",
+        "inputs": {
+          "clean_data": "Cleaned dataset"
+        },
+        "outputs": {
+          "stats_summary": "Computed descriptive statistics"
+        },
+        "tools": [],
         "dependencies": ["clean_data"]
       }
     ]

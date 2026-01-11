@@ -107,11 +107,29 @@ func stepsEqual(a, b Step) bool {
 		return false
 	}
 
+	// Compare dependencies by ID (explicit comparison)
 	if len(a.Dependencies) != len(b.Dependencies) {
 		return false
 	}
-	for i := range a.Dependencies {
-		if a.Dependencies[i] != b.Dependencies[i] {
+	// Build sets of dependency IDs for comparison
+	depIDsA := make(map[string]bool)
+	depIDsB := make(map[string]bool)
+	for _, dep := range a.Dependencies {
+		if dep != nil {
+			depIDsA[dep.ID] = true
+		}
+	}
+	for _, dep := range b.Dependencies {
+		if dep != nil {
+			depIDsB[dep.ID] = true
+		}
+	}
+	// Compare dependency ID sets
+	if len(depIDsA) != len(depIDsB) {
+		return false
+	}
+	for id := range depIDsA {
+		if !depIDsB[id] {
 			return false
 		}
 	}

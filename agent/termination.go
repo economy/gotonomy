@@ -52,9 +52,13 @@ type ExtractResult func(
 // It uses the parser to produce a structured result once the last step has
 // no outstanding tool calls. This simplistic pattern covers most agent use
 // cases and is provided as a batteries-included piece.
+//
+// On parse errors, the extractor returns Done=false with feedback to guide
+// the model. The agent's MaxSteps limit controls the total number of retries.
+// It is the responsibility of the agent to decide if/how to utilize the
+// feedback to guide the model.
 func ExtractorFromParser(
 	parser ResponseParser,
-	retryOnError bool,
 ) ExtractResult {
 	return func(
 		agent *Agent,
@@ -68,31 +72,44 @@ func ExtractorFromParser(
 
 		resp := last.GetResponse()
 		if len(resp.ToolCalls) > 0 {
-
 			// Still have tool calls to resolve; keep going.
 			return ExtractDecision{
 				Done: false,
 			}
 		}
 
-		// No tool calls - time to parse!
+		// Parse the response
 		parsed, err := parser(resp.Output.Content)
-		warnings := []string{}
-		done := true
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("failed to parse response: %v", err))
-			// If retryOnError is true, we leave Done as false so that the
-			// agent can iterate again, optionally using feedback messages
-			// provided by a higher-level extractor wrapper to fix the
-			// output from the error.
-			if retryOnError {
-				done = false
+			// Parse failed - return Done=false with feedback to guide the model.
+			// MaxSteps at the agent level will control how many retries are allowed.
+			return ExtractDecision{
+				Done:     false,
+				Warnings: []string{fmt.Sprintf("failed to parse response: %v", err)},
+				Feedback: []model.Message{
+					{
+						Role: model.RoleSystem,
+						Content: fmt.Sprintf(`Your previous response was invalid and could not be parsed.
+
+Parse error: %v
+
+Please return ONLY valid JSON matching the expected schema. Ensure:
+- No markdown code blocks (do not use triple backticks)
+- No extra text before or after the JSON
+- No trailing commas
+- Proper quotes around keys and string values
+- Valid JSON syntax
+
+Review the original instructions and return a properly formatted response.`, err),
+					},
+				},
 			}
 		}
+
+		// Parse succeeded
 		return ExtractDecision{
-			Done:     done,
-			Result:   parsed,
-			Warnings: warnings,
+			Done:   true,
+			Result: parsed,
 		}
 	}
 }

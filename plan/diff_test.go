@@ -61,7 +61,7 @@ func TestComputeStepDelta_Empty(t *testing.T) {
 
 	// Old plan nil
 	newPlan := NewPlan("new")
-	step := NewStep("s1", "Step", "Do", "Expect", nil, nil)
+	step := NewStep("s1", "Step", "Do", "Expect", nil, nil, nil, nil, nil)
 	newPlan.AddStep(step)
 
 	delta = ComputeStepDelta(nil, newPlan)
@@ -81,12 +81,12 @@ func TestComputeStepDelta_Empty(t *testing.T) {
 
 func TestComputeStepDelta_Added(t *testing.T) {
 	oldPlan := NewPlan("old")
-	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil)
+	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil, nil, nil, nil)
 	oldPlan.AddStep(step1)
 
 	newPlan := NewPlan("new")
 	newPlan.AddStep(step1)
-	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil)
+	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil, nil, nil, nil)
 	newPlan.AddStep(step2)
 
 	delta := ComputeStepDelta(oldPlan, newPlan)
@@ -107,8 +107,8 @@ func TestComputeStepDelta_Added(t *testing.T) {
 
 func TestComputeStepDelta_Removed(t *testing.T) {
 	oldPlan := NewPlan("old")
-	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil)
-	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil)
+	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil, nil, nil, nil)
+	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil, nil, nil, nil)
 	oldPlan.AddStep(step1)
 	oldPlan.AddStep(step2)
 
@@ -133,11 +133,11 @@ func TestComputeStepDelta_Removed(t *testing.T) {
 
 func TestComputeStepDelta_Changed(t *testing.T) {
 	oldPlan := NewPlan("old")
-	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil)
+	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil, nil, nil, nil)
 	oldPlan.AddStep(step1)
 
 	newPlan := NewPlan("new")
-	step1Modified := NewStep("s1", "Step 1 Modified", "Do 1 Updated", "Expect 1", nil, nil)
+	step1Modified := NewStep("s1", "Step 1 Modified", "Do 1 Updated", "Expect 1", nil, nil, nil, nil, nil)
 	newPlan.AddStep(step1Modified)
 
 	delta := ComputeStepDelta(oldPlan, newPlan)
@@ -159,18 +159,18 @@ func TestComputeStepDelta_Changed(t *testing.T) {
 
 func TestComputeStepDelta_Mixed(t *testing.T) {
 	oldPlan := NewPlan("old")
-	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil)
-	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil)
-	step3 := NewStep("s3", "Step 3", "Do 3", "Expect 3", nil, nil)
+	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil, nil, nil, nil)
+	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil, nil, nil, nil)
+	step3 := NewStep("s3", "Step 3", "Do 3", "Expect 3", nil, nil, nil, nil, nil)
 	oldPlan.AddStep(step1)
 	oldPlan.AddStep(step2)
 	oldPlan.AddStep(step3)
 
 	newPlan := NewPlan("new")
-	step1Modified := NewStep("s1", "Step 1 Updated", "Do 1", "Expect 1", nil, nil)
-	step4 := NewStep("s4", "Step 4", "Do 4", "Expect 4", nil, nil)
+	step1Modified := NewStep("s1", "Step 1 Updated", "Do 1", "Expect 1", nil, nil, nil, nil, nil)
+	step4 := NewStep("s4", "Step 4", "Do 4", "Expect 4", nil, nil, nil, nil, nil)
 	newPlan.AddStep(step1Modified) // s1 changed
-	newPlan.AddStep(step2)          // s2 unchanged
+	newPlan.AddStep(step2)         // s2 unchanged
 	// s3 removed
 	newPlan.AddStep(step4) // s4 added
 
@@ -189,40 +189,40 @@ func TestComputeStepDelta_Mixed(t *testing.T) {
 
 func TestStepsEqual(t *testing.T) {
 	// Identical steps
-	step1 := NewStep("s1", "Step", "Do", "Expect", nil, nil)
-	step2 := NewStep("s1", "Step", "Do", "Expect", nil, nil)
+	step1 := NewStep("s1", "Step", "Do", "Expect", nil, nil, nil, nil, nil)
+	step2 := NewStep("s1", "Step", "Do", "Expect", nil, nil, nil, nil, nil)
 
 	if !stepsEqual(step1, step2) {
 		t.Error("Identical steps should be equal")
 	}
 
 	// Different names
-	step3 := NewStep("s1", "Different", "Do", "Expect", nil, nil)
+	step3 := NewStep("s1", "Different", "Do", "Expect", nil, nil, nil, nil, nil)
 	if stepsEqual(step1, step3) {
 		t.Error("Steps with different names should not be equal")
 	}
 
 	// Different instructions
-	step4 := NewStep("s1", "Step", "Different", "Expect", nil, nil)
+	step4 := NewStep("s1", "Step", "Different", "Expect", nil, nil, nil, nil, nil)
 	if stepsEqual(step1, step4) {
 		t.Error("Steps with different instructions should not be equal")
 	}
 
 	// Different expectations
-	step5 := NewStep("s1", "Step", "Do", "Different", nil, nil)
+	step5 := NewStep("s1", "Step", "Do", "Different", nil, nil, nil, nil, nil)
 	if stepsEqual(step1, step5) {
 		t.Error("Steps with different expectations should not be equal")
 	}
 }
 
 func TestStepsEqual_Dependencies(t *testing.T) {
-	dep1 := NewStep("d1", "Dep 1", "Do", "Expect", nil, nil)
-	dep2 := NewStep("d2", "Dep 2", "Do", "Expect", nil, nil)
+	dep1 := NewStep("d1", "Dep 1", "Do", "Expect", nil, nil, nil, nil, nil)
+	dep2 := NewStep("d2", "Dep 2", "Do", "Expect", nil, nil, nil, nil, nil)
 
-	step1 := NewStep("s1", "Step", "Do", "Expect", []*Step{&dep1}, nil)
-	step2 := NewStep("s1", "Step", "Do", "Expect", []*Step{&dep1}, nil)
-	step3 := NewStep("s1", "Step", "Do", "Expect", []*Step{&dep2}, nil)
-	step4 := NewStep("s1", "Step", "Do", "Expect", []*Step{&dep1, &dep2}, nil)
+	step1 := NewStep("s1", "Step", "Do", "Expect", []*Step{&dep1}, nil, nil, nil, nil)
+	step2 := NewStep("s1", "Step", "Do", "Expect", []*Step{&dep1}, nil, nil, nil, nil)
+	step3 := NewStep("s1", "Step", "Do", "Expect", []*Step{&dep2}, nil, nil, nil, nil)
+	step4 := NewStep("s1", "Step", "Do", "Expect", []*Step{&dep1, &dep2}, nil, nil, nil, nil)
 
 	if !stepsEqual(step1, step2) {
 		t.Error("Steps with same dependencies should be equal")
@@ -237,17 +237,17 @@ func TestStepsEqual_Dependencies(t *testing.T) {
 
 func TestStepsEqual_NestedPlan(t *testing.T) {
 	subPlan1 := NewPlan("sub1")
-	subStep1 := NewStep("ss1", "Sub Step", "Do", "Expect", nil, nil)
+	subStep1 := NewStep("ss1", "Sub Step", "Do", "Expect", nil, nil, nil, nil, nil)
 	subPlan1.AddStep(subStep1)
 
 	subPlan2 := NewPlan("sub2")
-	subStep2 := NewStep("ss1", "Sub Step Modified", "Do", "Expect", nil, nil)
+	subStep2 := NewStep("ss1", "Sub Step Modified", "Do", "Expect", nil, nil, nil, nil, nil)
 	subPlan2.AddStep(subStep2)
 
-	step1 := NewStep("s1", "Step", "Do", "Expect", nil, subPlan1)
-	step2 := NewStep("s1", "Step", "Do", "Expect", nil, subPlan1)
-	step3 := NewStep("s1", "Step", "Do", "Expect", nil, subPlan2)
-	step4 := NewStep("s1", "Step", "Do", "Expect", nil, nil)
+	step1 := NewStep("s1", "Step", "Do", "Expect", nil, subPlan1, nil, nil, nil)
+	step2 := NewStep("s1", "Step", "Do", "Expect", nil, subPlan1, nil, nil, nil)
+	step3 := NewStep("s1", "Step", "Do", "Expect", nil, subPlan2, nil, nil, nil)
+	step4 := NewStep("s1", "Step", "Do", "Expect", nil, nil, nil, nil, nil)
 
 	if !stepsEqual(step1, step2) {
 		t.Error("Steps with same nested plans should be equal")
@@ -262,12 +262,12 @@ func TestStepsEqual_NestedPlan(t *testing.T) {
 
 func TestNewPlanDiff(t *testing.T) {
 	oldPlan := NewPlan("plan-v1")
-	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil)
+	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil, nil, nil, nil)
 	oldPlan.AddStep(step1)
 
 	newPlan := NewPlan("plan-v2")
-	step1Modified := NewStep("s1", "Step 1 Updated", "Do 1", "Expect 1", nil, nil)
-	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil)
+	step1Modified := NewStep("s1", "Step 1 Updated", "Do 1", "Expect 1", nil, nil, nil, nil, nil)
+	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil, nil, nil, nil)
 	newPlan.AddStep(step1Modified)
 	newPlan.AddStep(step2)
 
@@ -311,7 +311,7 @@ func TestNewPlanDiff_NilPlans(t *testing.T) {
 
 	// Old nil, new has steps
 	newPlan := NewPlan("plan-1")
-	step := NewStep("s1", "Step", "Do", "Expect", nil, nil)
+	step := NewStep("s1", "Step", "Do", "Expect", nil, nil, nil, nil, nil)
 	newPlan.AddStep(step)
 
 	diff = NewPlanDiff("diff-2", nil, newPlan, "Initial plan")
@@ -337,11 +337,11 @@ func TestNewPlanDiff_NilPlans(t *testing.T) {
 
 func TestPlanDiff_Serialization(t *testing.T) {
 	oldPlan := NewPlan("v1")
-	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil)
+	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil, nil, nil, nil)
 	oldPlan.AddStep(step1)
 
 	newPlan := NewPlan("v2")
-	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil)
+	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil, nil, nil, nil)
 	newPlan.AddStep(step2)
 
 	diff := NewPlanDiff("diff-123", oldPlan, newPlan, "Complete replacement")
@@ -379,13 +379,13 @@ func TestPlanDiff_Serialization(t *testing.T) {
 func TestPlanWithRevisionDiff(t *testing.T) {
 	// Create original plan
 	v1 := NewPlan("plan-v1")
-	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil)
+	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil, nil, nil, nil)
 	v1.AddStep(step1)
 
 	// Create revised plan
 	v2 := NewPlan("plan-v2")
-	step1Modified := NewStep("s1", "Step 1 Updated", "Do 1 Modified", "Expect 1", nil, nil)
-	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil)
+	step1Modified := NewStep("s1", "Step 1 Updated", "Do 1 Modified", "Expect 1", nil, nil, nil, nil, nil)
+	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil, nil, nil, nil)
 	v2.AddStep(step1Modified)
 	v2.AddStep(step2)
 
@@ -410,11 +410,11 @@ func TestPlanWithRevisionDiff(t *testing.T) {
 
 func TestPlanSerialization_WithRevisionDiff(t *testing.T) {
 	v1 := NewPlan("v1")
-	step1 := NewStep("s1", "Step", "Do", "Expect", nil, nil)
+	step1 := NewStep("s1", "Step", "Do", "Expect", nil, nil, nil, nil, nil)
 	v1.AddStep(step1)
 
 	v2 := NewPlan("v2")
-	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil)
+	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil, nil, nil, nil)
 	v2.AddStep(step2)
 
 	diff := NewPlanDiff("diff-1", v1, v2, "Changed everything")

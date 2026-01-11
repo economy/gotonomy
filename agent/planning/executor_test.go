@@ -1,11 +1,9 @@
-package executor
+package planning
 
 import (
 	"fmt"
 	"testing"
 
-	"github.com/hlfshell/gotonomy/agent/judging"
-	"github.com/hlfshell/gotonomy/agent/planning"
 	"github.com/hlfshell/gotonomy/model"
 	"github.com/hlfshell/gotonomy/plan"
 	"github.com/hlfshell/gotonomy/tool"
@@ -13,42 +11,34 @@ import (
 
 func TestExecutor_Pass(t *testing.T) {
 	p := plan.NewPlan("p1")
-	s1 := plan.NewStep("s1", "S1", "do s1", "ok", nil, nil)
-	s2 := plan.NewStep("s2", "S2", "do s2", "ok", []*plan.Step{&s1}, nil)
+	s1 := plan.NewStep("s1", "S1", "do s1", "ok", nil, nil, nil, nil, nil)
+	s2 := plan.NewStep("s2", "S2", "do s2", "ok", []*plan.Step{&s1}, nil, nil, nil, nil)
 	p.AddStep(s1)
 	p.AddStep(s2)
 
-	runner := tool.NewTool[string](
-		"runner",
-		"fake runner",
-		executorRunnerParams(),
-		func(ctx *tool.Context, args tool.Arguments) (string, error) {
+	judge := &mockJudge{
+		judgeFunc: func(ctx *tool.Context, input JudgeInput) (Verdict, error) {
 			_ = ctx
-			_ = args
-			return "ok", nil
-		},
-	)
-
-	judge := tool.NewTool[judging.JudgeResult](
-		"judge",
-		"fake judge",
-		executorJudgeParams(),
-		func(ctx *tool.Context, args tool.Arguments) (judging.JudgeResult, error) {
-			_ = ctx
-			exp := args["expectation"].(string)
-			out := args["output"].(string)
-			if exp == "ok" && out == "ok" {
-				return judging.JudgeResult{Verdict: judging.VerdictPass, Justification: "ok"}, nil
+			if input.Expectation == "ok" && input.Output == "ok" {
+				return Verdict{Ruling: VerdictPass, Justification: "ok"}, nil
 			}
-			return judging.JudgeResult{Verdict: judging.VerdictFail, Justification: "not ok", SuggestedFix: "make it ok"}, nil
+			return Verdict{Ruling: VerdictFail, Justification: "not ok", SuggestedFix: "make it ok"}, nil
 		},
-	)
+	}
 
-	exec := &Executor{
-		Config:     ExecutorConfig{MaxAttemptsPerStep: 1, AllowReplan: false},
-		StepRunner: runner,
-		Judge:      judge,
-		Planner:    nil,
+	// Create a mock model for step runner
+	mockModel := &plannerMockModel{
+		complete: func(ctx *tool.Context, req model.CompletionRequest) (model.CompletionResponse, error) {
+			return model.CompletionResponse{Text: "ok"}, nil
+		},
+	}
+
+	exec := &PlanExecutor{
+		Config:  ExecutorConfig{MaxAttemptsPerStep: 1, AllowReplan: false},
+		Model:   mockModel,
+		Tools:   map[string]tool.Tool{},
+		Judge:   judge,
+		Planner: nil,
 	}
 
 	report, err := exec.Execute(nil, p, "objective")
@@ -61,45 +51,39 @@ func TestExecutor_Pass(t *testing.T) {
 	if len(report.Steps) != 2 {
 		t.Fatalf("expected 2 step executions, got %d", len(report.Steps))
 	}
-	if report.Steps[0].FinalVerdict != judging.VerdictPass {
+	if report.Steps[0].FinalVerdict != VerdictPass {
 		t.Fatalf("expected step1 pass, got %q", report.Steps[0].FinalVerdict)
 	}
-	if report.Steps[1].FinalVerdict != judging.VerdictPass {
+	if report.Steps[1].FinalVerdict != VerdictPass {
 		t.Fatalf("expected step2 pass, got %q", report.Steps[1].FinalVerdict)
 	}
 }
 
 func TestExecutor_FailAfterAttempts(t *testing.T) {
 	p := plan.NewPlan("p1")
-	s1 := plan.NewStep("s1", "S1", "do s1", "ok", nil, nil)
+	s1 := plan.NewStep("s1", "S1", "do s1", "ok", nil, nil, nil, nil, nil)
 	p.AddStep(s1)
 
-	runner := tool.NewTool[string](
-		"runner",
-		"fake runner",
-		executorRunnerParams(),
-		func(ctx *tool.Context, args tool.Arguments) (string, error) {
+	judge := &mockJudge{
+		judgeFunc: func(ctx *tool.Context, input JudgeInput) (Verdict, error) {
 			_ = ctx
-			_ = args
-			return "bad", nil
+			_ = input
+			return Verdict{Ruling: VerdictFail, Justification: "nope", SuggestedFix: "try harder"}, nil
 		},
-	)
+	}
 
-	judge := tool.NewTool[judging.JudgeResult](
-		"judge",
-		"fake judge",
-		executorJudgeParams(),
-		func(ctx *tool.Context, args tool.Arguments) (judging.JudgeResult, error) {
-			_ = ctx
-			_ = args
-			return judging.JudgeResult{Verdict: judging.VerdictFail, Justification: "nope", SuggestedFix: "try harder"}, nil
+	// Create a mock model for step runner
+	mockModel := &plannerMockModel{
+		complete: func(ctx *tool.Context, req model.CompletionRequest) (model.CompletionResponse, error) {
+			return model.CompletionResponse{Text: "bad"}, nil
 		},
-	)
+	}
 
-	exec := &Executor{
-		Config:     ExecutorConfig{MaxAttemptsPerStep: 2, AllowReplan: false},
-		StepRunner: runner,
-		Judge:      judge,
+	exec := &PlanExecutor{
+		Config: ExecutorConfig{MaxAttemptsPerStep: 2, AllowReplan: false},
+		Model:  mockModel,
+		Tools:  map[string]tool.Tool{},
+		Judge:  judge,
 	}
 
 	report, err := exec.Execute(nil, p, "objective")
@@ -117,33 +101,18 @@ func TestExecutor_FailAfterAttempts(t *testing.T) {
 func TestExecutor_Replan(t *testing.T) {
 	// Initial plan: expectation triggers replan.
 	p := plan.NewPlan("p1")
-	s1 := plan.NewStep("s1", "S1", "do s1", "needs_replan", nil, nil)
+	s1 := plan.NewStep("s1", "S1", "do s1", "needs_replan", nil, nil, nil, nil, nil)
 	p.AddStep(s1)
 
-	runner := tool.NewTool[string](
-		"runner",
-		"fake runner",
-		executorRunnerParams(),
-		func(ctx *tool.Context, args tool.Arguments) (string, error) {
+	judge := &mockJudge{
+		judgeFunc: func(ctx *tool.Context, input JudgeInput) (Verdict, error) {
 			_ = ctx
-			_ = args
-			return "ok", nil
-		},
-	)
-
-	judge := tool.NewTool[judging.JudgeResult](
-		"judge",
-		"fake judge",
-		executorJudgeParams(),
-		func(ctx *tool.Context, args tool.Arguments) (judging.JudgeResult, error) {
-			_ = ctx
-			exp := args["expectation"].(string)
-			if exp == "ok" {
-				return judging.JudgeResult{Verdict: judging.VerdictPass, Justification: "ok"}, nil
+			if input.Expectation == "ok" {
+				return Verdict{Ruling: VerdictPass, Justification: "ok"}, nil
 			}
-			return judging.JudgeResult{Verdict: judging.VerdictReplan, Justification: "need different plan", SuggestedFix: "change expectation to ok"}, nil
+			return Verdict{Ruling: VerdictReplan, Justification: "need different plan", SuggestedFix: "change expectation to ok"}, nil
 		},
-	)
+	}
 
 	// Planner that always returns a plan with expectation "ok".
 	call := 0
@@ -157,16 +126,17 @@ func TestExecutor_Replan(t *testing.T) {
 			}, nil
 		},
 	}
-	planner, err := planning.NewPlannerAgent("planner", "planner", "planner", planning.Config{Model: pm, Temperature: 0.0})
+	planner, err := NewPlannerAgent("planner", "planner", "planner", Config{Model: pm, Temperature: 0.0})
 	if err != nil {
 		t.Fatalf("failed to create planner: %v", err)
 	}
 
-	exec := &Executor{
-		Config:     ExecutorConfig{MaxAttemptsPerStep: 1, AllowReplan: true, MaxReplans: 2},
-		StepRunner: runner,
-		Judge:      judge,
-		Planner:    planner,
+	exec := &PlanExecutor{
+		Config:  ExecutorConfig{MaxAttemptsPerStep: 1, AllowReplan: true, MaxReplans: 2},
+		Model:   pm,
+		Tools:   map[string]tool.Tool{},
+		Judge:   judge,
+		Planner: planner,
 	}
 
 	report, err := exec.Execute(nil, p, "objective")
@@ -182,7 +152,7 @@ func TestExecutor_Replan(t *testing.T) {
 	if call == 0 {
 		t.Fatalf("expected planner to be called")
 	}
-	if report.Steps[len(report.Steps)-1].FinalVerdict != judging.VerdictPass {
+	if report.Steps[len(report.Steps)-1].FinalVerdict != VerdictPass {
 		t.Fatalf("expected final verdict pass, got %q", report.Steps[len(report.Steps)-1].FinalVerdict)
 	}
 }
@@ -231,13 +201,14 @@ func executorRunnerParams() []tool.Parameter {
 	}
 }
 
-func executorJudgeParams() []tool.Parameter {
-	return []tool.Parameter{
-		tool.NewParameter[string]("objective", "objective", true, "", func(v string) (string, error) { return v, nil }),
-		tool.NewParameter[string]("step_name", "step_name", false, "", func(v string) (string, error) { return v, nil }),
-		tool.NewParameter[string]("instruction", "instruction", true, "", func(v string) (string, error) { return v, nil }),
-		tool.NewParameter[string]("expectation", "expectation", true, "", func(v string) (string, error) { return v, nil }),
-		tool.NewParameter[string]("output", "output", true, "", func(v string) (string, error) { return v, nil }),
-		tool.NewParameter[string]("context", "context", false, "", func(v string) (string, error) { return v, nil }),
+// mockJudge is a test implementation of the Judge interface.
+type mockJudge struct {
+	judgeFunc func(ctx *tool.Context, input JudgeInput) (Verdict, error)
+}
+
+func (m *mockJudge) Judge(ctx *tool.Context, input JudgeInput) (Verdict, error) {
+	if m.judgeFunc != nil {
+		return m.judgeFunc(ctx, input)
 	}
+	return Verdict{Ruling: VerdictPass, Justification: "default"}, nil
 }

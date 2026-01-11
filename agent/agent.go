@@ -58,7 +58,9 @@ func (c *AgentConfig) IterationChecker() func(session *Session) error {
 type Agent struct {
 	// id is the globally unique identifier of the agent (e.g., "hlfshell/my_agent")
 	id string
-	// name is the human-readable name of the agent (can have overlaps)
+	// name is the human-readable name of the agent (can have overlaps).
+	// Following function names is recommended to be both human readable and
+	// more likely to be utilized by the model correctly.
 	name string
 	// description is a human readable description of the agent.
 	description string
@@ -136,7 +138,7 @@ func NewAgent(
 	// configured parser. This keeps the developer API simple: providing a
 	// ResponseParser is enough to get structured results.
 	if a.extractResult == nil {
-		a.extractResult = ExtractorFromParser(a.parseResponse, false)
+		a.extractResult = ExtractorFromParser(a.parseResponse)
 	}
 
 	return a
@@ -317,4 +319,64 @@ func ResponseFromModel(resp model.CompletionResponse) Response {
 		},
 		ToolCalls: resp.ToolCalls,
 	}
+}
+
+// T is a typed wrapper around Agent that implements tool.Typed[In, Out].
+// This allows agents to be used with typed input/output while maintaining
+// compatibility with the untyped Tool interface.
+type T[In, Out any] struct {
+	*Agent
+	toArgs func(In) (tool.Arguments, error)
+}
+
+// Run executes the agent with typed input and returns typed output.
+func (t *T[In, Out]) Run(ctx *tool.Context, input In) (Out, error) {
+	args, err := t.toArgs(input)
+	if err != nil {
+		var zero Out
+		return zero, err
+	}
+
+	res := t.Agent.Execute(ctx, args)
+	if res.Errored() {
+		var zero Out
+		return zero, res.GetError()
+	}
+
+	// Extract typed result from ResultInterface
+	if typed, ok := res.GetResult().(Out); ok {
+		return typed, nil
+	} else {
+		var zero Out
+		return zero, fmt.Errorf("agent returned unexpected type %T, expected %v", res.GetResult(), tool.Type[Out]())
+	}
+}
+
+// Unwrap returns the underlying untyped Tool interface.
+func (t *T[In, Out]) Unwrap() tool.Tool {
+	return t.Agent
+}
+
+// NewT creates a typed agent wrapper that implements tool.Typed[In, Out].
+// The toArgs function converts typed input to tool.Arguments for the agent.
+func NewT[In, Out any](
+	agent *Agent,
+	toArgs func(In) (tool.Arguments, error),
+) *T[In, Out] {
+	return &T[In, Out]{
+		Agent:  agent,
+		toArgs: toArgs,
+	}
+}
+
+// NewTypedAgent creates a typed agent directly, combining NewAgent and NewT into a single call.
+// This avoids the need to create an untyped agent and then wrap it.
+func NewTypedAgent[In, Out any](
+	name, description string,
+	model model.Model,
+	toArgs func(In) (tool.Arguments, error),
+	opts ...AgentOption,
+) *T[In, Out] {
+	agent := NewAgent(name, description, model, opts...)
+	return NewT[In, Out](agent, toArgs)
 }

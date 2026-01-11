@@ -84,7 +84,12 @@ func NewParameter[T any](
 				expected := Type[T]()
 				return "", fmt.Errorf("parameter %s expects %s, got %T", name, expected, value)
 			}
-			return stringFunc(v)
+
+			if stringFunc != nil {
+				return stringFunc(v)
+			} else {
+				return fmt.Sprint(v), nil
+			}
 		},
 	}
 }
@@ -183,4 +188,32 @@ func ParametersToJSONSchema(params []Parameter) map[string]any {
 	}
 
 	return schema
+}
+
+// ==============================
+// Primitive Parameter Types
+// ==============================
+
+type StringParameter string
+
+type IntParameter int
+
+type FloatParameter float64
+
+type BoolParameter bool
+
+func NewStringParameter(name, description string, required bool, defaultValue string) Parameter {
+	return NewParameter[string](name, description, required, defaultValue, func(s string) (string, error) { return s, nil })
+}
+
+func NewIntParameter(name, description string, required bool, defaultValue int) Parameter {
+	return NewParameter[int](name, description, required, defaultValue, nil)
+}
+
+func NewFloatParameter(name, description string, required bool, defaultValue float64) Parameter {
+	return NewParameter[float64](name, description, required, defaultValue, nil)
+}
+
+func NewBoolParameter(name, description string, required bool, defaultValue bool) Parameter {
+	return NewParameter[bool](name, description, required, defaultValue, nil)
 }

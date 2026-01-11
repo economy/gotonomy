@@ -1,3 +1,6 @@
+//go:build tools
+// +build tools
+
 package main
 
 import (
@@ -7,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/hlfshell/gogentic/agent"
+	"github.com/hlfshell/gotonomy/agent"
 )
 
 func main() {

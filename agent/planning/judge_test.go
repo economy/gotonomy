@@ -1,4 +1,4 @@
-package judging
+package planning
 
 import (
 	"testing"
@@ -36,25 +36,20 @@ func TestJudgeAgent_Pass(t *testing.T) {
 		},
 	}
 
-	judge := NewJudgeAgent(m)
-	res := judge.Execute(nil, tool.Arguments{
-		"objective":   "Do a thing",
-		"step_name":   "Test step",
-		"instruction": "Produce output X",
-		"expectation": "Output contains X",
-		"output":      "X",
+	judge := NewPlanJudge(m)
+	jr, err := judge.Judge(nil, JudgeInput{
+		Objective:   "Do a thing",
+		StepName:    "Test step",
+		Instruction: "Produce output X",
+		Expectation: "Output contains X",
+		Output:      "X",
 	})
 
-	if res.Errored() {
-		t.Fatalf("expected ok, got error: %v", res.GetError())
+	if err != nil {
+		t.Fatalf("expected ok, got error: %v", err)
 	}
-
-	jr, ok := res.GetResult().(JudgeResult)
-	if !ok {
-		t.Fatalf("expected JudgeResult, got %T", res.GetResult())
-	}
-	if jr.Verdict != VerdictPass {
-		t.Fatalf("expected pass, got %q", jr.Verdict)
+	if jr.Ruling != VerdictPass {
+		t.Fatalf("expected pass, got %q", jr.Ruling)
 	}
 	if jr.Justification == "" {
 		t.Fatalf("expected justification")
@@ -75,28 +70,23 @@ func TestJudgeAgent_RetryOnInvalidJSON(t *testing.T) {
 		},
 	}
 
-	judge := NewJudgeAgent(m)
-	res := judge.Execute(nil, tool.Arguments{
-		"objective":   "Do a thing",
-		"step_name":   "Test step",
-		"instruction": "Produce output X",
-		"expectation": "Output contains X",
-		"output":      "Y",
+	judge := NewPlanJudge(m)
+	jr, err := judge.Judge(nil, JudgeInput{
+		Objective:   "Do a thing",
+		StepName:    "Test step",
+		Instruction: "Produce output X",
+		Expectation: "Output contains X",
+		Output:      "Y",
 	})
 
-	if res.Errored() {
-		t.Fatalf("expected ok, got error: %v", res.GetError())
+	if err != nil {
+		t.Fatalf("expected ok, got error: %v", err)
 	}
 	if call < 2 {
 		t.Fatalf("expected retry, model calls=%d", call)
 	}
-
-	jr, ok := res.GetResult().(JudgeResult)
-	if !ok {
-		t.Fatalf("expected JudgeResult, got %T", res.GetResult())
-	}
-	if jr.Verdict != VerdictFail {
-		t.Fatalf("expected fail, got %q", jr.Verdict)
+	if jr.Ruling != VerdictFail {
+		t.Fatalf("expected fail, got %q", jr.Ruling)
 	}
 	if jr.SuggestedFix == "" {
 		t.Fatalf("expected suggested_fix")

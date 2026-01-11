@@ -2,6 +2,7 @@ package agent
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/hlfshell/gotonomy/model"
@@ -15,7 +16,7 @@ func TestExtractorFromParser_PendingToolCalls(t *testing.T) {
 		return nil, nil
 	}
 
-	extractor := ExtractorFromParser(parser, false)
+	extractor := ExtractorFromParser(parser)
 
 	sess := NewSession()
 	step := NewStep([]model.Message{
@@ -48,7 +49,7 @@ func TestExtractorFromParser_Success(t *testing.T) {
 	parser := func(s string) (any, error) {
 		return map[string]string{"seen": s}, nil
 	}
-	extractor := ExtractorFromParser(parser, false)
+	extractor := ExtractorFromParser(parser)
 
 	sess := NewSession()
 	step := NewStep([]model.Message{
@@ -79,46 +80,15 @@ func TestExtractorFromParser_Success(t *testing.T) {
 	}
 }
 
-// TestExtractorFromParser_ParseError_NoRetry verifies that when the parser
-// fails and retryOnError is false, the extractor still marks Done=true and
-// surfaces a warning.
-func TestExtractorFromParser_ParseError_NoRetry(t *testing.T) {
+// TestExtractorFromParser_ParseError verifies that when the parser
+// fails, the extractor returns Done=false with feedback so the agent
+// can retry (subject to MaxSteps limit).
+func TestExtractorFromParser_ParseError(t *testing.T) {
 	parserErr := errors.New("parse failed")
 	parser := func(s string) (any, error) {
 		return nil, parserErr
 	}
-	extractor := ExtractorFromParser(parser, false)
-
-	sess := NewSession()
-	step := NewStep([]model.Message{
-		{Role: model.RoleUser, Content: "hi"},
-	})
-	step.SetResponse(Response{
-		Output: model.Message{
-			Role:    model.RoleAssistant,
-			Content: "bad",
-		},
-	})
-	sess.AddStep(step)
-
-	dec := extractor(nil, nil, sess)
-	if !dec.Done {
-		t.Fatalf("expected Done=true when retryOnError=false")
-	}
-	if len(dec.Warnings) == 0 {
-		t.Fatalf("expected warnings when parser errors")
-	}
-}
-
-// TestExtractorFromParser_ParseError_Retry verifies that when the parser
-// fails and retryOnError is true, the extractor leaves Done=false so the
-// agent can iterate again.
-func TestExtractorFromParser_ParseError_Retry(t *testing.T) {
-	parserErr := errors.New("parse failed")
-	parser := func(s string) (any, error) {
-		return nil, parserErr
-	}
-	extractor := ExtractorFromParser(parser, true)
+	extractor := ExtractorFromParser(parser)
 
 	sess := NewSession()
 	step := NewStep([]model.Message{
@@ -134,11 +104,20 @@ func TestExtractorFromParser_ParseError_Retry(t *testing.T) {
 
 	dec := extractor(nil, nil, sess)
 	if dec.Done {
-		t.Fatalf("expected Done=false when retryOnError=true")
+		t.Fatalf("expected Done=false on parse error to allow retry")
 	}
 	if len(dec.Warnings) == 0 {
 		t.Fatalf("expected warnings when parser errors")
 	}
+	if len(dec.Feedback) == 0 {
+		t.Fatalf("expected feedback messages on parse error")
+	}
+	// Verify feedback contains the parse error
+	feedbackContent := dec.Feedback[0].Content
+	if feedbackContent == "" {
+		t.Fatalf("expected non-empty feedback content")
+	}
+	if !strings.Contains(feedbackContent, "parse failed") {
+		t.Fatalf("expected feedback to contain parse error, got: %s", feedbackContent)
+	}
 }
-
-

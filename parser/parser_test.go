@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	structuredparse "github.com/hlfshell/structured-parse/go"
@@ -178,6 +179,97 @@ func TestStructuredLabelsParser_Parse_ConvertError(t *testing.T) {
 
 	if err.Error() != "failed to convert parsed data: conversion failed" {
 		t.Errorf("Expected conversion error, got: %v", err)
+	}
+}
+
+func TestStructuredLabelsParser_Parse_WithValidator(t *testing.T) {
+	labels := []structuredparse.Label{
+		{Name: "name", Required: true},
+		{Name: "age"},
+	}
+
+	convertFunc := func(m map[string]interface{}) (Person, error) {
+		p := Person{}
+		if name, ok := m["name"].(string); ok {
+			p.Name = name
+		}
+		if age, ok := m["age"].(string); ok {
+			// Parse age as int from string
+			var ageInt int
+			_, err := fmt.Sscanf(age, "%d", &ageInt)
+			if err == nil {
+				p.Age = ageInt
+			}
+		}
+		return p, nil
+	}
+
+	// Validator that requires age >= 18
+	validator := func(p Person) error {
+		if p.Age < 18 {
+			return fmt.Errorf("age must be at least 18, got %d", p.Age)
+		}
+		return nil
+	}
+
+	parser, err := NewStructuredParse(labels, convertFunc, validator)
+	if err != nil {
+		t.Fatalf("NewStructuredParse failed: %v", err)
+	}
+
+	// Test with valid age
+	input := `name: John Doe
+age: 25`
+	result, err := parser.Parse(input)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if result.Name != "John Doe" {
+		t.Errorf("Expected name 'John Doe', got '%s'", result.Name)
+	}
+	// Note: age might be parsed as float64, so we check for approximate match
+	if result.Age < 24 || result.Age > 26 {
+		t.Errorf("Expected age around 25, got %d", result.Age)
+	}
+
+	// Test with invalid age (should fail validation)
+	// Note: The structured parser might parse age as 0 if it's not found, so we test with a value that would be parsed
+	input2 := `name: Jane Doe
+age: 16`
+	_, err = parser.Parse(input2)
+	if err == nil {
+		t.Fatal("Expected validation error for age < 18, got nil")
+	}
+	// Check if error message contains validation info
+	errMsg := fmt.Sprintf("%v", err)
+	if !strings.Contains(errMsg, "validation failed") {
+		t.Errorf("Expected validation error message to contain 'validation failed', got: %v", err)
+	}
+}
+
+func TestStructuredLabelsParser_Parse_WithoutValidator(t *testing.T) {
+	// Test that parser works without validator (backward compatibility)
+	labels := []structuredparse.Label{
+		{Name: "name", Required: true},
+	}
+
+	convertFunc := func(m map[string]interface{}) (Person, error) {
+		name, _ := m["name"].(string)
+		return Person{Name: name}, nil
+	}
+
+	parser, err := NewStructuredParse(labels, convertFunc) // No validator
+	if err != nil {
+		t.Fatalf("NewStructuredParse failed: %v", err)
+	}
+
+	input := `name: Test Person`
+	result, err := parser.Parse(input)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if result.Name != "Test Person" {
+		t.Errorf("Expected name 'Test Person', got '%s'", result.Name)
 	}
 }
 
@@ -466,7 +558,7 @@ func TestJSONTypedParser_Parse_Success(t *testing.T) {
 	parser := NewJSONTypedParser[Person]()
 
 	input := `{"name": "John Doe", "age": 30, "email": "john@example.com"}`
-	result, err := parser.Parse(input)
+	result, err := parser(input)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
@@ -486,7 +578,7 @@ func TestJSONTypedParser_Parse_WithTask(t *testing.T) {
 	parser := NewJSONTypedParser[Task]()
 
 	input := `{"name": "Test Task", "status": "Complete", "result": "Success"}`
-	result, err := parser.Parse(input)
+	result, err := parser(input)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
@@ -506,7 +598,7 @@ func TestJSONTypedParser_Parse_InvalidJSON(t *testing.T) {
 	parser := NewJSONTypedParser[Person]()
 
 	input := `{invalid json}`
-	_, err := parser.Parse(input)
+	_, err := parser(input)
 	if err == nil {
 		t.Fatal("Expected error for invalid JSON, got nil")
 	}
@@ -516,7 +608,7 @@ func TestJSONTypedParser_Parse_EmptyJSON(t *testing.T) {
 	parser := NewJSONTypedParser[Person]()
 
 	input := `{}`
-	result, err := parser.Parse(input)
+	result, err := parser(input)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
@@ -534,7 +626,7 @@ func TestJSONTypedParser_Parse_PartialFields(t *testing.T) {
 	parser := NewJSONTypedParser[Person]()
 
 	input := `{"name": "Jane Doe"}`
-	result, err := parser.Parse(input)
+	result, err := parser(input)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
@@ -550,14 +642,11 @@ func TestJSONTypedParser_Parse_PartialFields(t *testing.T) {
 	}
 }
 
-func TestJSONTypedParser_ImplementsParserInterface(t *testing.T) {
+func TestJSONTypedParser_ReturnsTypedResult(t *testing.T) {
 	parser := NewJSONTypedParser[Person]()
 
-	// Test that it implements Parser[Person]
-	var _ Parser[Person] = parser
-
 	input := `{"name": "Test", "age": 25, "email": "test@example.com"}`
-	result, err := parser.Parse(input)
+	result, err := parser(input)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
@@ -571,7 +660,7 @@ func TestJSONTypedParser_Parse_WithSlice(t *testing.T) {
 	parser := NewJSONTypedParser[[]Task]()
 
 	input := `[{"name": "Task 1", "status": "Complete", "result": "Success"}, {"name": "Task 2", "status": "In Progress", "result": "Pending"}]`
-	result, err := parser.Parse(input)
+	result, err := parser(input)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
@@ -603,7 +692,7 @@ func TestJSONTypedParser_Parse_WithNestedStructure(t *testing.T) {
 	parser := NewJSONTypedParser[PersonWithAddress]()
 
 	input := `{"name": "John", "age": 30, "address": {"street": "123 Main St", "city": "Springfield", "zip": "12345"}}`
-	result, err := parser.Parse(input)
+	result, err := parser(input)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}

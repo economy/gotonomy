@@ -44,7 +44,7 @@ func (p *Plan) AddStep(step Step) {
 }
 
 // FindStep finds a step by ID. Returns a pointer to the step and true if found, or nil and false if not found.
-// TODO - the bool is kind of pointless get rid of it.
+// TODO - the bool is kind of pointless get rid of it. Also should this search sub steps?
 func (p *Plan) FindStep(id string) (*Step, bool) {
 	for i := range p.Steps {
 		if p.Steps[i].ID == id {
@@ -55,7 +55,6 @@ func (p *Plan) FindStep(id string) (*Step, bool) {
 }
 
 // NextSteps returns all steps that are ready to execute (have no dependencies or all dependencies are satisfied).
-// NextSteps returns pointers to steps that are ready to execute (all dependencies satisfied).
 func (p *Plan) NextSteps(completedSteps map[string]bool) []*Step {
 	var ready []*Step
 	for i := range p.Steps {
@@ -166,7 +165,8 @@ func (p *Plan) validateRecursive(visitedPlans map[string]bool) error {
 
 // GetExecutionOrder returns steps in a valid execution order (topological sort).
 // Returns an error if the plan has circular dependencies or is invalid.
-// TODO - why is this needed?
+// TODO - why is this needed? I think this is causing us to not run concurrent and
+// is legacy code atm.
 func (p *Plan) GetExecutionOrder() ([]Step, error) {
 	if err := p.Validate(); err != nil {
 		return nil, fmt.Errorf("plan validation failed: %w", err)
@@ -233,6 +233,7 @@ func (p *Plan) GetExecutionOrder() ([]Step, error) {
 
 // GetAllSteps returns all steps in the plan and all nested sub-plans, flattened.
 // The result includes steps from the current plan and all nested sub-plans at any depth.
+// TODO - only used in tests - might need to get rid of it.
 func (p *Plan) GetAllSteps() []*Step {
 	var allSteps []*Step
 	p.collectStepsRecursive(&allSteps)
@@ -240,6 +241,7 @@ func (p *Plan) GetAllSteps() []*Step {
 }
 
 // collectStepsRecursive is a helper that recursively collects all steps from the plan and nested sub-plans.
+// TODO - if we remove GetAllSteps, we can remove this.
 func (p *Plan) collectStepsRecursive(collector *[]*Step) {
 	if p == nil {
 		return
@@ -256,6 +258,7 @@ func (p *Plan) collectStepsRecursive(collector *[]*Step) {
 
 // GetMaxDepth returns the maximum nesting depth of the plan.
 // A plan with no nested sub-plans has depth 1.
+// TODO - again, only used in tests. probably worth removing
 func (p *Plan) GetMaxDepth() int {
 	if p == nil {
 		return 0
@@ -274,7 +277,8 @@ func (p *Plan) GetMaxDepth() int {
 }
 
 // planSerializable is a serializable version of Plan that uses step IDs instead of pointers.
-// This is used for JSON marshaling/unmarshaling to make serialization possible.
+// This is used for JSON marshaling/unmarshaling to make serialization possible; an inbetween
+// state to act as a helper object
 type planSerializable struct {
 	ID           string             `json:"id"`
 	Steps        []stepSerializable `json:"steps"`
@@ -282,31 +286,17 @@ type planSerializable struct {
 	RevisionDiff *PlanDiff          `json:"revision_diff,omitempty"`
 }
 
-// ToSerializable converts a Plan to its serializable representation.
-func (p *Plan) ToSerializable() *planSerializable {
+// toSerializable converts a Plan to its serializable representation.
+func (p *Plan) toSerializable() *planSerializable {
 	if p == nil {
 		return nil
 	}
 
 	steps := make([]stepSerializable, len(p.Steps))
-	for i, step := range p.Steps {
-		deps := make([]string, len(step.Dependencies))
-		for j, dep := range step.Dependencies {
-			if dep != nil {
-				deps[j] = dep.ID
-			}
-		}
-		var subPlan *planSerializable
-		if step.Plan != nil {
-			subPlan = step.Plan.ToSerializable()
-		}
-		steps[i] = stepSerializable{
-			ID:           step.ID,
-			Name:         step.Name,
-			Instruction:  step.Instruction,
-			Expectation:  step.Expectation,
-			Dependencies: deps,
-			SubPlan:      subPlan,
+	for i := range p.Steps {
+		ss := p.Steps[i].toSerializable()
+		if ss != nil {
+			steps[i] = *ss
 		}
 	}
 
@@ -318,8 +308,8 @@ func (p *Plan) ToSerializable() *planSerializable {
 	}
 }
 
-// FromSerializable creates a Plan from its serializable representation.
-func (ps *planSerializable) FromSerializable() (*Plan, error) {
+// fromSerializablePlan creates a Plan from its serializable representation.
+func fromSerializablePlan(ps *planSerializable) (*Plan, error) {
 	if ps == nil {
 		return nil, nil
 	}
@@ -331,16 +321,14 @@ func (ps *planSerializable) FromSerializable() (*Plan, error) {
 		RevisionDiff: nil,
 	}
 
-	// First, create all steps without dependencies and sub-plans
+	// First, create all steps without dependencies (stepMap is nil)
+	// This allows us to build a stepMap before resolving dependencies
 	for i, ss := range ps.Steps {
-		plan.Steps[i] = Step{
-			ID:           ss.ID,
-			Name:         ss.Name,
-			Instruction:  ss.Instruction,
-			Expectation:  ss.Expectation,
-			Dependencies: nil, // Will be set in next pass
-			Plan:         nil, // Will be set in next pass
+		step, err := fromSerializableStep(&ss, nil)
+		if err != nil {
+			return nil, fmt.Errorf("failed to deserialize step %s: %w", ss.ID, err)
 		}
+		plan.Steps[i] = *step
 	}
 
 	// Build a map of step IDs to step pointers
@@ -349,9 +337,8 @@ func (ps *planSerializable) FromSerializable() (*Plan, error) {
 		stepMap[plan.Steps[i].ID] = &plan.Steps[i]
 	}
 
-	// Now set up dependencies and sub-plans using pointers
+	// Now resolve dependencies using the stepMap
 	for i, ss := range ps.Steps {
-		// Set up dependencies
 		deps := make([]*Step, len(ss.Dependencies))
 		for j, depID := range ss.Dependencies {
 			dep, ok := stepMap[depID]
@@ -361,15 +348,6 @@ func (ps *planSerializable) FromSerializable() (*Plan, error) {
 			deps[j] = dep
 		}
 		plan.Steps[i].Dependencies = deps
-
-		// Set up sub-plan recursively
-		if ss.SubPlan != nil {
-			subPlan, err := ss.SubPlan.FromSerializable()
-			if err != nil {
-				return nil, fmt.Errorf("failed to deserialize sub-plan for step %s: %w", ss.ID, err)
-			}
-			plan.Steps[i].Plan = subPlan
-		}
 	}
 
 	// Handle revision diff
@@ -380,7 +358,7 @@ func (ps *planSerializable) FromSerializable() (*Plan, error) {
 
 // MarshalJSON implements json.Marshaler for Plan.
 func (p *Plan) MarshalJSON() ([]byte, error) {
-	return json.Marshal(p.ToSerializable())
+	return json.Marshal(p.toSerializable())
 }
 
 // UnmarshalJSON implements json.Unmarshaler for Plan.
@@ -390,11 +368,12 @@ func (p *Plan) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
-	deserialized, err := ps.FromSerializable()
+	deserialized, err := fromSerializablePlan(&ps)
 	if err != nil {
 		return err
 	}
 
+	// TODO - this assignment can be problematic I think?
 	*p = *deserialized
 	return nil
 }
@@ -402,6 +381,7 @@ func (p *Plan) UnmarshalJSON(data []byte) error {
 // AddStepByID adds a step to the plan and sets up dependencies by step IDs.
 // This is a convenience method for building plans from serialized data.
 // If subPlan is provided, it will be attached to the step.
+// TODO - is this needed? test only.
 func (p *Plan) AddStepByID(id, name, instruction, expectation string, dependencyIDs []string, subPlan *Plan) error {
 	// Create the step
 	step := Step{
@@ -472,4 +452,35 @@ func FromFile(filepath string) (*Plan, error) {
 		return nil, fmt.Errorf("unmarshal plan: %w", err)
 	}
 	return &p, nil
+}
+
+// Tools returns a set of all unique tool names referenced by steps in this plan
+// (including nested sub-plans). Returns an empty map if no tools are referenced.
+func (p *Plan) Tools() map[string]bool {
+	if p == nil {
+		return nil
+	}
+	tools := make(map[string]bool)
+	p.collectToolsRecursive(tools)
+	return tools
+}
+
+// collectToolsRecursive recursively collects all tool names from steps and sub-plans.
+func (p *Plan) collectToolsRecursive(tools map[string]bool) {
+	if p == nil {
+		return
+	}
+	for i := range p.Steps {
+		step := &p.Steps[i]
+		// Add tools from this step
+		for _, toolName := range step.Tools {
+			if toolName != "" {
+				tools[toolName] = true
+			}
+		}
+		// Recursively collect from sub-plans
+		if step.Plan != nil {
+			step.Plan.collectToolsRecursive(tools)
+		}
+	}
 }

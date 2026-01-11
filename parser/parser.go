@@ -21,24 +21,35 @@ type Parser[T any] interface {
 // It implements the Parser[T] interface for any type T.
 type StructuredLabelsParser[T any] struct {
 	parser      *structuredparse.Parser
-	convertFunc func(map[string]interface{}) (T, error)
+	convertFunc func(map[string]any) (T, error)
+	validator   func(T) error
 }
 
 // NewStructuredParse creates a new StructuredParse parser with the given labels.
 // Labels define the expected fields in the LLM output.
-// The convertFunc is required and converts map[string]interface{} to type T.
+// The convertFunc is required and converts map[string]any to type T.
+//
+// If validator is provided, it will be called after parsing and conversion to validate the result.
+// This is useful for types that implement validation methods (e.g., Verdict.Validate()).
 func NewStructuredParse[T any](
 	labels []structuredparse.Label,
-	convertFunc func(map[string]interface{}) (T, error),
+	convertFunc func(map[string]any) (T, error),
+	validator ...func(T) error,
 ) (*StructuredLabelsParser[T], error) {
 	parser, err := structuredparse.NewParser(labels, nil)
 	if err != nil {
 		return nil, err
 	}
 
+	var validatorFunc func(T) error
+	if len(validator) > 0 && validator[0] != nil {
+		validatorFunc = validator[0]
+	}
+
 	return &StructuredLabelsParser[T]{
 		parser:      parser,
 		convertFunc: convertFunc,
+		validator:   validatorFunc,
 	}, nil
 }
 
@@ -52,6 +63,13 @@ func (sp *StructuredLabelsParser[T]) Parse(input string) (T, error) {
 	converted, err := sp.convertFunc(parsedMap)
 	if err != nil {
 		return result, fmt.Errorf("failed to convert parsed data: %w", err)
+	}
+
+	// Validate if validator is provided
+	if sp.validator != nil {
+		if err := sp.validator(converted); err != nil {
+			return result, fmt.Errorf("validation failed: %w", err)
+		}
 	}
 
 	if len(parseErrors) > 0 {
@@ -75,25 +93,36 @@ type SliceOf[E any] interface {
 // T is the slice type (e.g., []Task), and E is the element type (e.g., Task).
 type StructuredLabelBlocksParser[T SliceOf[E], E any] struct {
 	parser      *structuredparse.Parser
-	convertFunc func(map[string]interface{}) (E, error)
+	convertFunc func(map[string]any) (E, error)
+	validator   func(E) error
 }
 
 // NewStructuredParseBlocks creates a new StructuredParseBlocks parser with the given labels.
 // Labels define the expected fields in the LLM output, with at least one label having IsBlockStart: true.
-// The convertFunc is required and converts each block (map[string]interface{}) to the element type E.
+// The convertFunc is required and converts each block (map[string]any) to the element type E.
 // T must be a slice type of E (e.g., if E is Task, then T must be []Task).
+//
+// If validator is provided, it will be called after parsing and conversion for each element.
+// This is useful for types that implement validation methods (e.g., Verdict.Validate()).
 func NewStructuredParseBlocks[T SliceOf[E], E any](
 	labels []structuredparse.Label,
-	convertFunc func(map[string]interface{}) (E, error),
+	convertFunc func(map[string]any) (E, error),
+	validator ...func(E) error,
 ) (*StructuredLabelBlocksParser[T, E], error) {
 	parser, err := structuredparse.NewParser(labels, nil)
 	if err != nil {
 		return nil, err
 	}
 
+	var validatorFunc func(E) error
+	if len(validator) > 0 && validator[0] != nil {
+		validatorFunc = validator[0]
+	}
+
 	return &StructuredLabelBlocksParser[T, E]{
 		parser:      parser,
 		convertFunc: convertFunc,
+		validator:   validatorFunc,
 	}, nil
 }
 
@@ -113,6 +142,15 @@ func (sp *StructuredLabelBlocksParser[T, E]) Parse(input string) (T, error) {
 			conversionErrors = append(conversionErrors, fmt.Sprintf("failed to convert block: %v", err))
 			continue
 		}
+
+		// Validate if validator is provided
+		if sp.validator != nil {
+			if err := sp.validator(converted); err != nil {
+				conversionErrors = append(conversionErrors, fmt.Sprintf("validation failed for block: %v", err))
+				continue
+			}
+		}
+
 		results = append(results, converted)
 	}
 
@@ -140,7 +178,7 @@ func (sp *StructuredLabelBlocksParser[T, E]) Parse(input string) (T, error) {
 // The Result field contains the successfully parsed data even if errors occurred.
 type ParseErrors struct {
 	Errors []string
-	Result map[string]interface{}
+	Result map[string]any
 }
 
 func (e *ParseErrors) Error() string {
@@ -157,7 +195,7 @@ func (e *ParseErrors) AllErrors() []string {
 
 // ##### JSON Parser #####
 
-// JSONParser parses JSON strings into map[string]interface{}.
+// JSONParser parses JSON strings into map[string]any.
 type JSONParser struct{}
 
 // NewJSONParser creates a new JSON parser.
@@ -165,9 +203,9 @@ func NewJSONParser() *JSONParser {
 	return &JSONParser{}
 }
 
-// Parse parses a JSON string into a map[string]interface{}.
-func (jp *JSONParser) Parse(input string) (map[string]interface{}, error) {
-	var result map[string]interface{}
+// Parse parses a JSON string into a map[string]any.
+func (jp *JSONParser) Parse(input string) (map[string]any, error) {
+	var result map[string]any
 	err := json.Unmarshal([]byte(input), &result)
 	if err != nil {
 		return nil, err
@@ -177,23 +215,24 @@ func (jp *JSONParser) Parse(input string) (map[string]interface{}, error) {
 
 // #### Typed ####
 
-// JSONTypedParser parses JSON strings into a specific type T using JSON struct tags.
-// It implements the Parser[T] interface for any type T.
-type JSONTypedParser[T any] struct{}
-
-// NewJSONTypedParser creates a new typed JSON parser that parses JSON into type T.
+// NewJSONTypedParser creates a parser function that parses JSON strings into type T.
 // The parser uses standard JSON unmarshaling which automatically respects JSON struct tags.
-func NewJSONTypedParser[T any]() *JSONTypedParser[T] {
-	return &JSONTypedParser[T]{}
-}
-
-// Parse parses a JSON string into type T using JSON struct tags.
-// It returns the parsed data and any errors encountered during parsing.
-func (jtp *JSONTypedParser[T]) Parse(input string) (T, error) {
-	var result T
-	err := json.Unmarshal([]byte(input), &result)
-	if err != nil {
-		return result, fmt.Errorf("failed to parse JSON: %w", err)
+// Returns a typed parser function: func(string) (T, error)
+//
+// If validator is provided, it will be called after parsing to validate the result.
+// This is useful for types that implement validation methods (e.g., Verdict.Validate()).
+func NewJSONTypedParser[T any](validator ...func(T) error) func(string) (T, error) {
+	return func(output string) (T, error) {
+		var result T
+		err := json.Unmarshal([]byte(output), &result)
+		if err != nil {
+			return result, fmt.Errorf("failed to parse JSON: %w", err)
+		}
+		if len(validator) > 0 && validator[0] != nil {
+			if err := validator[0](result); err != nil {
+				return result, fmt.Errorf("validation failed: %w", err)
+			}
+		}
+		return result, nil
 	}
-	return result, nil
 }

@@ -9,9 +9,12 @@ Return ONLY valid JSON with this schema (no markdown, no extra text):
   "suggested_fix": "optional: concrete fix or feedback"
 }
 
-Interpretation:
-- "pass" or "fail": The issue is LOCAL to the sub-plan. Replan the sub-plan only.
-- "replan": The issue is STRUCTURAL. The parent plan's design is flawed and needs parent-level changes. Escalate to parent plan.
+**CRITICAL: Verdict Interpretation for Escalation**
+- **"replan" verdict** = ESCALATE to parent plan (structural issue requiring parent-level changes)
+- **"pass" verdict** = LOCAL replan only (issue can be fixed within the sub-plan)
+- **"fail" verdict** = LOCAL replan only (issue can be fixed within the sub-plan)
+
+The "replan" verdict in this escalation context means "bubble this problem up to the parent plan" - it is NOT a request to replan the sub-plan locally.
 
 ---
 

@@ -14,6 +14,10 @@ Use:
 - "fail" if the expectation is not met but the step could be retried with better execution.
 - "replan" if the step or plan needs changes (missing prerequisites, wrong step ordering, unclear instruction, etc.).
 
+When context is provided with prior facts or conflicting values:
+- Check for consistency with prior authoritative facts. If the output contradicts established facts, consider "fail" or "replan".
+- If conflicting values are detected, this indicates a problem that may require replanning.
+
 ---
 
 ## OBJECTIVE
@@ -35,5 +39,3 @@ Use:
 ## CONTEXT
 {{.context}}
 {{- end}}
-
-

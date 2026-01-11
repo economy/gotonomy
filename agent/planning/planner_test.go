@@ -366,7 +366,7 @@ func TestPlannerAgent_Plan_NoTemplate(t *testing.T) {
 func TestPlannerAgent_Replan(t *testing.T) {
 	// Create an initial plan
 	initialPlan := plan.NewPlan("initial-plan")
-	step1 := plan.NewStep("step1", "Initial Step", "Do something", "Result", nil, nil)
+	step1 := plan.NewStep("step1", "Initial Step", "Do something", "Result", nil, nil, nil, nil, nil)
 	initialPlan.AddStep(step1)
 
 	// Mock response for the revised plan

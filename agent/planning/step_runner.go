@@ -1,4 +1,4 @@
-package executor
+package planning
 
 import (
 	"fmt"
@@ -74,7 +74,13 @@ func NewStepRunnerAgent(m model.Model, tools []tool.Tool) (*agent.Agent, error) 
 				"step_name":        step.Name,
 				"step_instruction": step.Instruction,
 				"step_expectation": step.Expectation,
-				"tools":            tools,
+				// Tool allow-list for this step (strings from the plan)
+				"tools": step.Tools,
+				// Full tool catalog available in this runtime (for descriptions)
+				"available_tools": tools,
+				// Step-level IO contract (optional)
+				"step_inputs":  step.Inputs,
+				"step_outputs": step.Outputs,
 			}
 
 			// Build context from dependency outputs and prior feedback

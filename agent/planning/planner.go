@@ -222,12 +222,15 @@ type planResponse struct {
 
 // stepResponse represents a step in the JSON response.
 type stepResponse struct {
-	ID           string        `json:"id"`
-	Name         string        `json:"name"`
-	Instruction  string        `json:"instruction"`
-	Expectation  string        `json:"expectation"`
-	Dependencies []string      `json:"dependencies"`
-	SubPlan      *planResponse `json:"sub_plan,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Instruction  string            `json:"instruction"`
+	Expectation  string            `json:"expectation"`
+	Inputs       map[string]string `json:"inputs,omitempty"`
+	Outputs      map[string]string `json:"outputs,omitempty"`
+	Tools        []string          `json:"tools,omitempty"`
+	Dependencies []string          `json:"dependencies"`
+	SubPlan      *planResponse     `json:"sub_plan,omitempty"`
 }
 
 // buildPlanFromResponse converts a planResponse to a Plan.
@@ -258,6 +261,9 @@ func (a *PlannerAgent) buildPlanFromResponse(resp planResponse) (*plan.Plan, err
 			stepResp.Expectation,
 			nil, // Dependencies will be set in second pass
 			subPlan,
+			stepResp.Inputs,
+			stepResp.Outputs,
+			stepResp.Tools,
 		)
 
 		newPlan.AddStep(newStep)

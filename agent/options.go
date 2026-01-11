@@ -1,6 +1,17 @@
 package agent
 
-import "github.com/hlfshell/gotonomy/tool"
+import (
+	"github.com/hlfshell/gotonomy/tool"
+)
+
+// ToResponseParser converts a typed parser function to a ResponseParser.
+// This allows typed parsers (e.g., from parser.NewJSONTypedParser) to be used
+// with agent.WithParser without manual type assertions.
+func ToResponseParser[T any](parser func(string) (T, error)) ResponseParser {
+	return func(output string) (any, error) {
+		return parser(output)
+	}
+}
 
 // AgentOption is a functional option for configuring an Agent.
 type AgentOption func(*Agent)
@@ -33,7 +44,7 @@ func WithParser(parser ResponseParser) AgentOption {
 			// Keep the extractor in sync with the parser unless a custom
 			// extractor has been explicitly provided.
 			if a.extractResult == nil {
-				a.extractResult = ExtractorFromParser(parser, false)
+				a.extractResult = ExtractorFromParser(parser)
 			}
 		}
 	}

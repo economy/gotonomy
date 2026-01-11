@@ -7,11 +7,11 @@ import (
 	"sync"
 	"text/template"
 
-	"github.com/hlfshell/gogentic/agent"
+	"github.com/hlfshell/gotonomy/tool"
 )
 
 // RenderTemplate is the function signature for prompt template functions.
-type RenderTemplate func(prompt string, args agent.Arguments) (map[string]string, error)
+type RenderTemplate func(prompt string, args tool.Arguments) (map[string]string, error)
 
 // templateRegistrty is a thread-safe global registry for embedded templates.
 // Templates are stored as functions that wrap parsed templates for efficient rendering.
@@ -42,7 +42,7 @@ func RegisterTemplate(name, content string) error {
 	}
 
 	// Create a function that wraps the template
-	templateFunc := func(prompt string, args agent.Arguments) (map[string]string, error) {
+	templateFunc := func(prompt string, args tool.Arguments) (map[string]string, error) {
 		var buf strings.Builder
 		if err := tmpl.Execute(&buf, args); err != nil {
 			return nil, fmt.Errorf("failed to render template %q: %w", name, err)

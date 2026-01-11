@@ -30,7 +30,7 @@ func TestNewPlan(t *testing.T) {
 
 func TestAddStep(t *testing.T) {
 	plan := NewPlan("")
-	step := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil)
+	step := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil, nil, nil, nil)
 
 	plan.AddStep(step)
 	if len(plan.Steps) != 1 {
@@ -43,8 +43,8 @@ func TestAddStep(t *testing.T) {
 
 func TestFindStep(t *testing.T) {
 	plan := NewPlan("")
-	step1 := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil)
-	step2 := NewStep("step2", "Step 2", "Instruction", "Expectation", nil, nil)
+	step1 := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil, nil, nil, nil)
+	step2 := NewStep("step2", "Step 2", "Instruction", "Expectation", nil, nil, nil, nil, nil)
 
 	plan.AddStep(step1)
 	plan.AddStep(step2)
@@ -64,8 +64,8 @@ func TestFindStep(t *testing.T) {
 
 func TestGetReadySteps(t *testing.T) {
 	plan := NewPlan("")
-	step1 := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil)
-	step2 := NewStep("step2", "Step 2", "Instruction", "Expectation", []*Step{&step1}, nil)
+	step1 := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil, nil, nil, nil)
+	step2 := NewStep("step2", "Step 2", "Instruction", "Expectation", []*Step{&step1}, nil, nil, nil, nil)
 
 	plan.AddStep(step1)
 	plan.AddStep(step2)
@@ -85,7 +85,7 @@ func TestGetReadySteps(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	plan := NewPlan("")
-	step1 := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil)
+	step1 := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil, nil, nil, nil)
 	plan.AddStep(step1)
 
 	if err := plan.Validate(); err != nil {
@@ -94,14 +94,14 @@ func TestValidate(t *testing.T) {
 
 	plan2 := NewPlan("")
 	plan2.AddStep(step1)
-	plan2.AddStep(NewStep("step1", "Step 2", "Instruction", "Expectation", nil, nil))
+	plan2.AddStep(NewStep("step1", "Step 2", "Instruction", "Expectation", nil, nil, nil, nil, nil))
 	if err := plan2.Validate(); err == nil {
 		t.Error("Plan with duplicate step IDs should error")
 	}
 
 	plan3 := NewPlan("")
-	step3 := NewStep("step3", "Step 3", "Instruction", "Expectation", nil, nil)
-	step4 := NewStep("step4", "Step 4", "Instruction", "Expectation", []*Step{&step3}, nil)
+	step3 := NewStep("step3", "Step 3", "Instruction", "Expectation", nil, nil, nil, nil, nil)
+	step4 := NewStep("step4", "Step 4", "Instruction", "Expectation", []*Step{&step3}, nil, nil, nil, nil)
 	plan3.AddStep(step4)
 	if err := plan3.Validate(); err == nil {
 		t.Error("Plan with invalid dependency should error")
@@ -110,8 +110,8 @@ func TestValidate(t *testing.T) {
 
 func TestGetExecutionOrder(t *testing.T) {
 	plan := NewPlan("")
-	step1 := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil)
-	step2 := NewStep("step2", "Step 2", "Instruction", "Expectation", []*Step{&step1}, nil)
+	step1 := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil, nil, nil, nil)
+	step2 := NewStep("step2", "Step 2", "Instruction", "Expectation", []*Step{&step1}, nil, nil, nil, nil)
 
 	plan.AddStep(step2)
 	plan.AddStep(step1)
@@ -128,12 +128,12 @@ func TestGetExecutionOrder(t *testing.T) {
 func TestRevisionDiff(t *testing.T) {
 	// Test that we can track plan revisions using RevisionDiff
 	v1 := NewPlan("plan-v1")
-	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil)
+	step1 := NewStep("s1", "Step 1", "Do 1", "Expect 1", nil, nil, nil, nil, nil)
 	v1.AddStep(step1)
 
 	v2 := NewPlan("plan-v2")
-	step1Modified := NewStep("s1", "Step 1 Modified", "Do 1 Modified", "Expect 1", nil, nil)
-	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil)
+	step1Modified := NewStep("s1", "Step 1 Modified", "Do 1 Modified", "Expect 1", nil, nil, nil, nil, nil)
+	step2 := NewStep("s2", "Step 2", "Do 2", "Expect 2", nil, nil, nil, nil, nil)
 	v2.AddStep(step1Modified)
 	v2.AddStep(step2)
 
@@ -168,11 +168,11 @@ func TestRevisionDiff(t *testing.T) {
 
 func TestGetAllStepsRecursive(t *testing.T) {
 	plan := NewPlan("")
-	step1 := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil)
+	step1 := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil, nil, nil, nil)
 	subPlan := NewPlan("sub")
-	subStep := NewStep("substep1", "Sub Step", "Instruction", "Expectation", nil, nil)
+	subStep := NewStep("substep1", "Sub Step", "Instruction", "Expectation", nil, nil, nil, nil, nil)
 	subPlan.AddStep(subStep)
-	step2 := NewStep("step2", "Step 2", "Instruction", "Expectation", nil, subPlan)
+	step2 := NewStep("step2", "Step 2", "Instruction", "Expectation", nil, subPlan, nil, nil, nil)
 
 	plan.AddStep(step1)
 	plan.AddStep(step2)
@@ -190,7 +190,7 @@ func TestGetMaxDepth(t *testing.T) {
 	}
 
 	subPlan := NewPlan("sub")
-	step := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, subPlan)
+	step := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, subPlan, nil, nil, nil)
 	plan.AddStep(step)
 	if plan.GetMaxDepth() != 2 {
 		t.Errorf("Plan with nesting should have depth 2, got %d", plan.GetMaxDepth())
@@ -199,8 +199,8 @@ func TestGetMaxDepth(t *testing.T) {
 
 func TestPlanSerialization(t *testing.T) {
 	plan := NewPlan("test-plan")
-	step1 := NewStep("step1", "Step 1", "Instruction 1", "Expectation 1", nil, nil)
-	step2 := NewStep("step2", "Step 2", "Instruction 2", "Expectation 2", []*Step{&step1}, nil)
+	step1 := NewStep("step1", "Step 1", "Instruction 1", "Expectation 1", nil, nil, nil, nil, nil)
+	step2 := NewStep("step2", "Step 2", "Instruction 2", "Expectation 2", []*Step{&step1}, nil, nil, nil, nil)
 	plan.AddStep(step1)
 	plan.AddStep(step2)
 
@@ -224,7 +224,7 @@ func TestPlanSerialization(t *testing.T) {
 
 func TestPlanToText(t *testing.T) {
 	plan := NewPlan("test-plan")
-	step := NewStep("step1", "Test Step", "Do something", "Expected result", nil, nil)
+	step := NewStep("step1", "Test Step", "Do something", "Expected result", nil, nil, nil, nil, nil)
 	plan.AddStep(step)
 
 	text := plan.ToText()
@@ -241,7 +241,7 @@ func TestPlanToText(t *testing.T) {
 
 func TestAddStepByID(t *testing.T) {
 	plan := NewPlan("")
-	step1 := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil)
+	step1 := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, nil, nil, nil, nil)
 	plan.AddStep(step1)
 
 	err := plan.AddStepByID("step2", "Step 2", "Instruction", "Expectation", []string{"step1"}, nil)
@@ -259,9 +259,9 @@ func TestAddStepByID(t *testing.T) {
 func TestNestedPlanSerialization(t *testing.T) {
 	plan := NewPlan("parent")
 	subPlan := NewPlan("sub")
-	subStep := NewStep("substep1", "Sub Step", "Instruction", "Expectation", nil, nil)
+	subStep := NewStep("substep1", "Sub Step", "Instruction", "Expectation", nil, nil, nil, nil, nil)
 	subPlan.AddStep(subStep)
-	step := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, subPlan)
+	step := NewStep("step1", "Step 1", "Instruction", "Expectation", nil, subPlan, nil, nil, nil)
 	plan.AddStep(step)
 
 	data, err := json.Marshal(plan)
@@ -284,12 +284,12 @@ func TestNestedPlanSerialization_DependencyPointers(t *testing.T) {
 	parent := NewPlan("parent")
 
 	sub := NewPlan("sub")
-	sub1 := NewStep("sub1", "Sub 1", "Do sub1", "sub1 done", nil, nil)
-	sub2 := NewStep("sub2", "Sub 2", "Do sub2", "sub2 done", []*Step{&sub1}, nil)
+	sub1 := NewStep("sub1", "Sub 1", "Do sub1", "sub1 done", nil, nil, nil, nil, nil)
+	sub2 := NewStep("sub2", "Sub 2", "Do sub2", "sub2 done", []*Step{&sub1}, nil, nil, nil, nil)
 	sub.AddStep(sub1)
 	sub.AddStep(sub2)
 
-	parentStep := NewStep("step1", "Parent Step", "Do parent", "parent done", nil, sub)
+	parentStep := NewStep("step1", "Parent Step", "Do parent", "parent done", nil, sub, nil, nil, nil)
 	parent.AddStep(parentStep)
 
 	// Serialize
