@@ -2,7 +2,6 @@ package agent
 
 import (
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/hlfshell/gotonomy/model"
@@ -11,6 +10,12 @@ import (
 )
 
 const SessionKey = "session"
+
+// constants for metrics (asmith)
+const (
+	MetricIterations = "iterations"
+	MetricToolCalls  = "tool_calls"
+)
 
 // PrepareInput converts tool arguments and the current Session into
 // a set of model messages for the next LLM call.
@@ -35,11 +40,25 @@ type AgentConfig struct {
 	// The function accepts the tool.ResultInterface and returns either a  new tool.ResultInterface
 	// or an error to stringify and pass to the model for the tool's failure. Note that the ResultInterface
 	// can optionally still contain the error, allowing default parsing to handle it.
-	OnToolErrorFunction func(tool.ResultInterface) (tool.ResultInterface, error) `json:"on_error_function"`
+	OnToolErrorFunction func(tool.ResultInterface) (tool.ResultInterface, error) `json:"-"`
 }
 
-// IterationChecker returns a function that is called to check if the agent should continue or
-// halt based on its settings. The function returns an error if the agent should stop, nil if it should continue.
+// just a helper function to validate the config and show why it failed if it does (asmith)
+func (c *AgentConfig) Validate() error {
+	validHandling := map[string]bool{
+		StopOnFirstToolError: true,
+		PassErrorsToModel:    true,
+		FunctionOnError:      true,
+	}
+	if !validHandling[c.ToolErrorHandling] {
+		return fmt.Errorf("invalid ToolErrorHandling: %s", c.ToolErrorHandling)
+	}
+	if c.ToolErrorHandling == FunctionOnError && c.OnToolErrorFunction == nil {
+		return fmt.Errorf("OnToolErrorFunction required when ToolErrorHandling is FunctionOnError")
+	}
+	return nil
+}
+
 func (c *AgentConfig) IterationChecker() func(session *Session) error {
 	return func(session *Session) error {
 		if c.MaxSteps > 0 && len(session.Steps()) >= c.MaxSteps {
@@ -70,6 +89,8 @@ type Agent struct {
 	model model.Model
 	// tools is the registry of tools the agent can call.
 	tools map[string]tool.Tool
+	// toolOrder preserves insertion order for deterministic tool presentation
+	toolOrder []string
 
 	// prepareInput converts arguments + session into model messages.
 	prepareInput PrepareInput
@@ -123,6 +144,7 @@ func NewAgent(
 		parameters:    defaultParams,
 		model:         model,
 		tools:         make(map[string]tool.Tool),
+		toolOrder:     []string{}, // Tools presented in the order the user specified them, rather than random order or other (asmith)
 		prepareInput:  DefaultArgumentsToMessages,
 		parseResponse: DefaultResponseParser,
 		extractResult: nil,
@@ -132,6 +154,10 @@ func NewAgent(
 	// Apply all options
 	for _, opt := range opts {
 		opt(a)
+	}
+
+	if err := a.config.Validate(); err != nil {
+		panic(fmt.Sprintf("invalid agent config: %v", err))
 	}
 
 	// If no custom extractor was provided, derive a default one from the
@@ -205,8 +231,7 @@ func (a *Agent) Execute(ctx *tool.Context, args tool.Arguments) tool.ResultInter
 			return tool.NewError(err)
 		}
 
-		//todo - no magic strings, consts for names
-		ctx.Stats().Incr("iterations")
+		ctx.Stats().Incr(MetricIterations)
 
 		// 1) Build messages from args + session.
 		messages, err := a.prepareInput(args, session)
@@ -244,8 +269,7 @@ func (a *Agent) Execute(ctx *tool.Context, args tool.Arguments) tool.ResultInter
 
 		// Track tool calls via ctx metrics.
 		if len(resp.ToolCalls) > 0 {
-			//TODO - no magic strings
-			ctx.Stats().Add("tool_calls", int64(len(resp.ToolCalls)))
+			ctx.Stats().Add(MetricToolCalls, int64(len(resp.ToolCalls)))
 			// Execute tools before making any extraction decisions.
 			// Some extractors may depend on tool outputs being present
 			// in the session's conversation.
@@ -288,24 +312,16 @@ func (a *Agent) Execute(ctx *tool.Context, args tool.Arguments) tool.ResultInter
 	}
 }
 
-// toolsSlice returns the agent's tools in a deterministic (sorted-by-name) slice.
-// TODO - tools should be presented in the order the user specified
-// them, preventing any decision making from being done based on either
-// random chance or some unexplained behavior.
 func (a *Agent) toolsSlice() []tool.Tool {
 	if len(a.tools) == 0 {
 		return nil
 	}
 
-	names := make([]string, 0, len(a.tools))
-	for name := range a.tools {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-
-	result := make([]tool.Tool, 0, len(names))
-	for _, name := range names {
-		result = append(result, a.tools[name])
+	result := make([]tool.Tool, 0, len(a.toolOrder))
+	for _, name := range a.toolOrder {
+		if t, ok := a.tools[name]; ok {
+			result = append(result, t)
+		}
 	}
 	return result
 }
@@ -343,13 +359,12 @@ func (t *T[In, Out]) Run(ctx *tool.Context, input In) (Out, error) {
 		return zero, res.GetError()
 	}
 
-	// Extract typed result from ResultInterface
-	if typed, ok := res.GetResult().(Out); ok {
+	result := res.GetResult()
+	if typed, ok := result.(Out); ok {
 		return typed, nil
-	} else {
-		var zero Out
-		return zero, fmt.Errorf("agent returned unexpected type %T, expected %v", res.GetResult(), tool.Type[Out]())
 	}
+	var zero Out
+	return zero, fmt.Errorf("type mismatch: agent returned %T, expected %s", result, tool.Type[Out]())
 }
 
 // Unwrap returns the underlying untyped Tool interface.

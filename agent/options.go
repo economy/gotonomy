@@ -69,23 +69,35 @@ func WithParameters(parameters []tool.Parameter) AgentOption {
 }
 
 // WithTool adds a tool to the agent.
+// Tools are presented in the order the user specified them, rather than random order or other (asmith)
 func WithTool(t tool.Tool) AgentOption {
 	return func(a *Agent) {
 		if a.tools == nil {
 			a.tools = make(map[string]tool.Tool)
+			a.toolOrder = []string{}
 		}
-		a.tools[t.Name()] = t
+		name := t.Name()
+		if _, exists := a.tools[name]; !exists {
+			a.toolOrder = append(a.toolOrder, name)
+		}
+		a.tools[name] = t
 	}
 }
 
 // WithTools adds multiple tools to the agent.
+// Tools are presented in the order the user specified them, rather than random order or other (asmith)
 func WithTools(tools []tool.Tool) AgentOption {
 	return func(a *Agent) {
 		if a.tools == nil {
 			a.tools = make(map[string]tool.Tool)
+			a.toolOrder = []string{}
 		}
 		for _, t := range tools {
-			a.tools[t.Name()] = t
+			name := t.Name()
+			if _, exists := a.tools[name]; !exists {
+				a.toolOrder = append(a.toolOrder, name)
+			}
+			a.tools[name] = t
 		}
 	}
 }
