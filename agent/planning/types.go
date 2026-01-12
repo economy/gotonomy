@@ -1,6 +1,7 @@
 package planning
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/hlfshell/gotonomy/plan"
@@ -15,6 +16,17 @@ type ExecutorConfig struct {
 
 	// MaxReplans is the maximum number of replans allowed during a single execution.
 	MaxReplans int
+}
+
+// validate max attempts and replans >=0 (asmith)
+func (c ExecutorConfig) Validate() error {
+	if c.MaxAttemptsPerStep < 0 {
+		return fmt.Errorf("MaxAttemptsPerStep must be >= 0, got %d", c.MaxAttemptsPerStep)
+	}
+	if c.MaxReplans < 0 {
+		return fmt.Errorf("MaxReplans must be >= 0, got %d", c.MaxReplans)
+	}
+	return nil
 }
 
 func (c ExecutorConfig) withDefaults() ExecutorConfig {

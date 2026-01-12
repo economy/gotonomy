@@ -48,6 +48,14 @@ type PlannerInput struct {
 	Context string
 }
 
+// input validation to prevent unwanted input behavior, fast fail (asmith)
+func (p PlannerInput) Validate() error {
+	if strings.TrimSpace(p.Objective) == "" {
+		return fmt.Errorf("objective cannot be empty")
+	}
+	return nil
+}
+
 // PlannerResult represents the result of planning.
 type PlannerResult struct {
 	// Plan is the generated plan
@@ -140,6 +148,9 @@ func (a *PlannerAgent) Description() string {
 func (a *PlannerAgent) Plan(ctx *tool.Context, input PlannerInput) (*PlannerResult, error) {
 	if a.promptTemplate == nil {
 		return nil, fmt.Errorf("prompt template not loaded - call LoadPromptTemplate first")
+	}
+	if err := input.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid planner input: %w", err)
 	}
 
 	// Prepare the template data

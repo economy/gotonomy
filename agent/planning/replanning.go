@@ -11,6 +11,11 @@ import (
 	"github.com/hlfshell/gotonomy/tool"
 )
 
+// magic number constant - configurable and self-documenting (asmith)
+const (
+	maxStepsInSubPlanSummary = 3
+)
+
 // instructionHash computes a hash of a step's instruction for change detection.
 // Used to determine if a step's instruction changed during replanning.
 func instructionHash(stepID, instruction string) string {
@@ -223,8 +228,8 @@ func (e *PlanExecutor) generateSubPlanSummary(subReport *ExecutionReport) string
 	if len(subReport.Steps) > 0 {
 		parts = append(parts, "Key results:")
 		for i, stepExec := range subReport.Steps {
-			if i >= 3 { // Limit to first 3 steps
-				parts = append(parts, fmt.Sprintf("  ... and %d more step(s)", len(subReport.Steps)-3))
+			if i >= maxStepsInSubPlanSummary {
+				parts = append(parts, fmt.Sprintf("  ... and %d more step(s)", len(subReport.Steps)-maxStepsInSubPlanSummary))
 				break
 			}
 			if stepExec.FinalVerdict == VerdictPass && len(stepExec.Attempts) > 0 {
@@ -242,4 +247,3 @@ func (e *PlanExecutor) generateSubPlanSummary(subReport *ExecutionReport) string
 
 	return strings.Join(parts, "\n")
 }
-

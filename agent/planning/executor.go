@@ -146,6 +146,10 @@ func (e *PlanExecutor) Execute(ctx *tool.Context, p *plan.Plan, objective string
 	if e.Judge == nil {
 		return nil, fmt.Errorf("executor missing Judge")
 	}
+	// call config validation here (asmith)
+	if err := e.Config.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid executor config: %w", err)
+	}
 	cfg := e.Config.withDefaults()
 
 	report := &ExecutionReport{

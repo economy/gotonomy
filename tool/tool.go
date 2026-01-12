@@ -198,6 +198,7 @@ func NewTool[T any](
 	}
 
 	return &tool{
+		id:                fmt.Sprintf("tool/%s", name), // or generate a UUID - added this to match the signature of the Tool interface (asmith)
 		name:              name,
 		description:       description,
 		parametersByName:  paramsMap,

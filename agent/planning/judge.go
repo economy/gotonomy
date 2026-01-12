@@ -8,6 +8,7 @@ import (
 	"github.com/hlfshell/gotonomy/assets"
 	"github.com/hlfshell/gotonomy/model"
 	"github.com/hlfshell/gotonomy/parser"
+	"github.com/hlfshell/gotonomy/prompt"
 	"github.com/hlfshell/gotonomy/tool"
 )
 
@@ -49,7 +50,8 @@ func (r Verdict) Validate() error {
 // PlanJudge is the default implementation of Judge that uses an LLM-based agent.
 // It implements the Judge interface by wrapping a typed gotonomy agent.
 type PlanJudge struct {
-	agent tool.Typed[JudgeInput, Verdict]
+	agent          tool.Typed[JudgeInput, Verdict]
+	promptTemplate *prompt.Template
 }
 
 // Judge implements the Judge interface by calling the underlying typed agent.
@@ -74,6 +76,12 @@ func NewPlanJudge(m model.Model) *PlanJudge {
 		return v.Validate()
 	}))
 
+	// Load prompt template once for caching (asmith)
+	tmpl, err := assets.LoadPrompt("judge.prompt")
+	if err != nil {
+		panic(fmt.Sprintf("failed to load judge prompt: %v", err))
+	}
+
 	// Pass JudgeInput as "input" key so WithArgumentsToMessages can access it
 	typedJudge := agent.NewTypedAgent[JudgeInput, Verdict](
 		"judge",
@@ -95,11 +103,6 @@ func NewPlanJudge(m model.Model) *PlanJudge {
 				input = FromArguments(args)
 			}
 
-			// Load and render the judge prompt template
-			tmpl, err := assets.LoadPrompt("judge.prompt")
-			if err != nil {
-				return nil, fmt.Errorf("failed to load judge prompt: %w", err)
-			}
 			rendered, err := tmpl.Render(map[string]any{
 				"objective":   input.Objective,
 				"step_name":   input.StepName,
@@ -142,5 +145,8 @@ func NewPlanJudge(m model.Model) *PlanJudge {
 		agent.WithParser(verdictParser),
 	)
 
-	return &PlanJudge{agent: typedJudge}
+	return &PlanJudge{
+		agent:          typedJudge,
+		promptTemplate: tmpl,
+	}
 }
